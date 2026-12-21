@@ -1,0 +1,38 @@
+name: Build Metalio E-Ink4 Plus Global
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1
+    steps:
+      - name: Get CloudZao source
+        uses: actions/checkout@v4
+        with:
+          repository: CloudZao/Metalio-E-INK4-Plus
+
+      - name: Build global firmware
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh"
+
+          # CloudZao's SD card fix for ESP-IDF
+          git -C "$IDF_PATH" apply "$PWD/patches/esp-idf/sdmmc-preserve-write-error.patch" \
+            || echo "::warning::SD card patch did not apply"
+
+          # ESP32-S31 is a preview chip in ESP-IDF
+          sed -i 's|"tools/idf.py"), "-B"|"tools/idf.py"), "--preview", "-B"|' tools/firmware/build_board.py
+
+          python tools/firmware/build_board.py 470-global
+          grep -q '^CONFIG_PRODUCT_GLOBAL=y' build/470-global/sdkconfig
+          idf.py --preview -B build/470-global merge-bin -o metalio-4plus-global-full.bin
+
+      - name: Save the firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: metalio-4plus-global
+          path: build/470-global/metalio-4plus-global-full.bin
+          if-no-files-found: error
